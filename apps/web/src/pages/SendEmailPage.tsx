@@ -15,6 +15,7 @@ import {
   type SendEmailResponse,
   type TemplateDto,
   formatVariableLabel,
+  isPlainTextTemplate,
   sendEmailSchema,
 } from '@autoemail/shared';
 import { api } from '../lib/api';
@@ -90,18 +91,27 @@ export function SendEmailPage() {
       return {
         subject: '',
         html: '<p style="font-family:sans-serif;color:#64748b;padding:24px;">Select a template to preview.</p>',
+        isPlainText: false,
         error: null,
       };
     }
+    const plainText = isPlainTextTemplate(selectedTemplate.htmlBody);
     const subject = renderPreviewSubject(
       selectedTemplate.subject,
       previewVariables,
     );
+    if (plainText) {
+      const text = renderPreviewSubject(
+        selectedTemplate.htmlBody,
+        previewVariables,
+      );
+      return { subject, html: text, isPlainText: true, error: null };
+    }
     const { html, error } = renderPreviewHtml(
       selectedTemplate.htmlBody,
       previewVariables,
     );
-    return { subject, html, error };
+    return { subject, html, isPlainText: false, error };
   }, [selectedTemplate, previewVariables]);
 
   const sendMutation = useMutation({
@@ -340,6 +350,7 @@ export function SendEmailPage() {
           <EmailPreview
             subject={renderedPreview.subject}
             html={renderedPreview.html}
+            isPlainText={renderedPreview.isPlainText}
             syntaxError={renderedPreview.error}
           />
 

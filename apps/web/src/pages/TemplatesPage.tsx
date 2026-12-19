@@ -9,6 +9,7 @@ import {
   type TemplateDto,
   createTemplateSchema,
   extractTemplateVariables,
+  isPlainTextTemplate,
 } from '@autoemail/shared';
 import { api } from '../lib/api';
 import { renderPreviewHtml, renderPreviewSubject } from '../lib/handlebars';
@@ -23,6 +24,13 @@ const STARTER_HTML = `<!DOCTYPE html>
   </div>
 </body>
 </html>`;
+
+const STARTER_PLAIN_TEXT = `Hi {{name}},
+
+{{message}}
+
+Best regards,
+{{senderName}}`;
 
 export function TemplatesPage() {
   const queryClient = useQueryClient();
@@ -58,11 +66,20 @@ export function TemplatesPage() {
     return vars;
   }, [detectedVariables]);
 
+  const isPlainText = useMemo(
+    () => isPlainTextTemplate(htmlBodyValue || ''),
+    [htmlBodyValue],
+  );
+
   const preview = useMemo(() => {
     const subject = renderPreviewSubject(subjectValue || '', sampleVars);
+    if (isPlainText) {
+      const text = renderPreviewSubject(htmlBodyValue || '', sampleVars);
+      return { subject, html: text, isPlainText: true, error: null };
+    }
     const { html, error } = renderPreviewHtml(htmlBodyValue || '', sampleVars);
-    return { subject, html, error };
-  }, [subjectValue, htmlBodyValue, sampleVars]);
+    return { subject, html, isPlainText: false, error };
+  }, [subjectValue, htmlBodyValue, sampleVars, isPlainText]);
 
   const saveMutation = useMutation({
     mutationFn: async (data: CreateTemplateDto) => {
@@ -121,6 +138,15 @@ export function TemplatesPage() {
     });
   };
 
+  const handleNewPlainText = () => {
+    setEditingId(null);
+    form.reset({
+      name: '',
+      subject: '{{subject}}',
+      htmlBody: STARTER_PLAIN_TEXT,
+    });
+  };
+
   const onSubmit = form.handleSubmit((data) => {
     saveMutation.mutate(data);
   });
@@ -137,14 +163,24 @@ export function TemplatesPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleNew}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-3.5 py-2 shadow-sm transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Template</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleNewPlainText}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold px-3.5 py-2 shadow-sm transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Plain Text (No Design)</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleNew}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-3.5 py-2 shadow-sm transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New HTML Template</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -253,9 +289,20 @@ export function TemplatesPage() {
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">
-              HTML Body (Handlebars)
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-slate-700">
+                Body (Plain Text or HTML)
+              </label>
+              <span
+                className={`text-[11px] font-medium px-1.5 py-0.5 rounded ${
+                  isPlainText
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {isPlainText ? 'Plain Text' : 'HTML'}
+              </span>
+            </div>
             <textarea
               rows={13}
               {...form.register('htmlBody')}
@@ -309,6 +356,7 @@ export function TemplatesPage() {
           <EmailPreview
             subject={preview.subject}
             html={preview.html}
+            isPlainText={preview.isPlainText}
             syntaxError={preview.error}
             heightClassName="h-[540px]"
           />

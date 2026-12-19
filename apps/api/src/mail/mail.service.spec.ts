@@ -4,7 +4,11 @@ import { MailService, mapGmailFriendlyError } from './mail.service';
 import { TemplatesService } from '../templates/templates.service';
 import { TemplateRendererService } from '../templates/template-renderer.service';
 import { LogsService } from '../logs/logs.service';
-import type { TemplateDto } from '@autoemail/shared';
+import {
+  MAX_RECIPIENTS_PER_REQUEST,
+  parseEmailInput,
+  type TemplateDto,
+} from '@autoemail/shared';
 
 const mockSendMail = jest.fn();
 
@@ -171,6 +175,35 @@ describe('MailService (Gmail SMTP)', () => {
     });
   });
 
+  it('sends true plain-text templates using the text field without any html field', async () => {
+    mockSendMail.mockResolvedValueOnce({ messageId: '<msg-text@gmail.com>' });
+    templatesService.findOne.mockResolvedValueOnce({
+      ...sampleTemplate,
+      name: 'Simple Plain Text',
+      subject: '{{subject}}',
+      htmlBody: 'Hi {{name}},\n\n{{message}}',
+      variables: ['subject', 'name', 'message'],
+    });
+
+    const summary = await service.sendEmails({
+      templateId: 'tpl_plain',
+      recipients: ['hr@company.com'],
+      variables: {
+        subject: 'Job Application',
+        name: 'Hiring Manager',
+        message: 'Here is my resume & portfolio.',
+      },
+    });
+
+    expect(summary.sentCount).toBe(1);
+    expect(mockSendMail).toHaveBeenCalledWith({
+      from: 'astomar9628@gmail.com',
+      to: 'hr@company.com',
+      subject: 'Job Application',
+      text: 'Hi Hiring Manager,\n\nHere is my resume & portfolio.',
+    });
+  });
+
   it('throws ServiceUnavailableException when Gmail credentials are missing', async () => {
     const emptyConfig = {
       get: jest.fn(() => undefined),
@@ -201,5 +234,21 @@ describe('mapGmailFriendlyError', () => {
   it('passes through unrelated error messages', () => {
     const msg = mapGmailFriendlyError('Connection timed out');
     expect(msg).toBe('Connection timed out');
+  });
+});
+
+describe('parseEmailInput', () => {
+  it('extracts and deduplicates emails from messy text and supports up to 300 recipients', () => {
+    const messy =
+      'John Doe <John@Example.com>, jane@test.org;\nContact: john@example.com | HR <hr@company.in>';
+    const result = parseEmailInput(messy);
+
+    expect(result.valid).toEqual([
+      'john@example.com',
+      'jane@test.org',
+      'hr@company.in',
+    ]);
+    expect(result.duplicatesCount).toBe(1);
+    expect(MAX_RECIPIENTS_PER_REQUEST).toBe(300);
   });
 });

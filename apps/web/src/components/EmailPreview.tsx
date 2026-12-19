@@ -3,6 +3,7 @@ import { Eye } from 'lucide-react';
 interface EmailPreviewProps {
   subject?: string;
   html: string;
+  isPlainText?: boolean;
   syntaxError?: string | null;
   heightClassName?: string;
 }
@@ -10,6 +11,7 @@ interface EmailPreviewProps {
 export function EmailPreview({
   subject,
   html,
+  isPlainText = false,
   syntaxError,
   heightClassName = 'h-[520px]',
 }: EmailPreviewProps) {
@@ -20,8 +22,14 @@ export function EmailPreview({
           <Eye className="w-4 h-4 text-slate-500" />
           <span>Live Preview</span>
         </div>
-        <span className="text-[11px] font-medium text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded-full">
-          Sandboxed iframe
+        <span
+          className={`text-[11px] font-medium border px-2 py-0.5 rounded-full ${
+            isPlainText
+              ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+              : 'text-slate-500 bg-white border-slate-200'
+          }`}
+        >
+          {isPlainText ? 'Plain Text (no HTML)' : 'Sandboxed iframe'}
         </span>
       </div>
 
@@ -38,6 +46,12 @@ export function EmailPreview({
         <div className="p-4 bg-red-50 text-red-700 text-sm">
           <strong className="font-semibold">Template syntax error:</strong>{' '}
           {syntaxError}
+        </div>
+      ) : isPlainText ? (
+        <div
+          className={`w-full bg-white p-5 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-900 font-sans ${heightClassName}`}
+        >
+          {html || <em className="text-slate-400">Empty message</em>}
         </div>
       ) : (
         <iframe

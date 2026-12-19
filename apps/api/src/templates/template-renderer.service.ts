@@ -1,27 +1,33 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import Handlebars from 'handlebars';
-import { extractTemplateVariables } from '@autoemail/shared';
+import {
+  extractTemplateVariables,
+  isPlainTextTemplate,
+} from '@autoemail/shared';
 
 export interface RenderedTemplate {
   subject: string;
-  html: string;
+  html?: string;
+  text?: string;
+  isPlainText: boolean;
 }
 
 @Injectable()
 export class TemplateRendererService {
   /**
-   * Renders subject and HTML body using Handlebars with HTML escaping enabled by default.
-   * Ensures all required variables are provided and non-empty.
+   * Renders subject and body using Handlebars.
+   * - Templates without HTML tags are sent as true plain text (noEscape: true, text field only).
+   * - Templates with HTML tags are rendered with HTML escaping enabled by default to prevent injection.
    */
   render(
     subjectTemplate: string,
-    htmlTemplate: string,
+    bodyTemplate: string,
     variables: Record<string, string>,
     requiredVariables?: string[],
   ): RenderedTemplate {
     const expectedVars =
       requiredVariables ??
-      extractTemplateVariables(subjectTemplate, htmlTemplate);
+      extractTemplateVariables(subjectTemplate, bodyTemplate);
 
     const missing = expectedVars.filter((key) => {
       const value = variables[key];
@@ -35,13 +41,27 @@ export class TemplateRendererService {
       });
     }
 
-    // Standard Handlebars {{var}} escapes HTML entities automatically.
-    // Subject is plain text, so compile with noEscape to avoid entities like &amp; in email subjects.
     const compileSubject = Handlebars.compile(subjectTemplate, {
       noEscape: true,
       strict: false,
     });
-    const compileHtml = Handlebars.compile(htmlTemplate, {
+
+    const plainText = isPlainTextTemplate(bodyTemplate);
+
+    if (plainText) {
+      const compileText = Handlebars.compile(bodyTemplate, {
+        noEscape: true,
+        strict: false,
+      });
+
+      return {
+        subject: compileSubject(variables),
+        text: compileText(variables),
+        isPlainText: true,
+      };
+    }
+
+    const compileHtml = Handlebars.compile(bodyTemplate, {
       noEscape: false,
       strict: false,
     });
@@ -49,6 +69,7 @@ export class TemplateRendererService {
     return {
       subject: compileSubject(variables),
       html: compileHtml(variables),
+      isPlainText: false,
     };
   }
 }

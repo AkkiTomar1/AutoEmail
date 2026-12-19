@@ -35,6 +35,24 @@ describe('TemplateRendererService', () => {
     expect(result.html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
   });
 
+  it('renders templates without HTML tags as true plain text without altering characters', () => {
+    const result = service.render(
+      'Application for {{role}}',
+      'Hi {{name}},\n\n{{message}}\n\nBest,\nA. S. Tomar',
+      {
+        role: 'Backend Developer',
+        name: 'Hiring Team',
+        message: 'Experience with Node.js & NestJS.',
+      },
+    );
+
+    expect(result.isPlainText).toBe(true);
+    expect(result.html).toBeUndefined();
+    expect(result.text).toBe(
+      'Hi Hiring Team,\n\nExperience with Node.js & NestJS.\n\nBest,\nA. S. Tomar',
+    );
+  });
+
   it('throws BadRequestException when required variables are missing or blank', () => {
     expect(() =>
       service.render(

@@ -130,6 +130,16 @@ const templates = [
 <p style="margin:0;font-size:14px;color:#6b7280;">Thank you for your business!</p>`,
     ),
   },
+  {
+    name: 'Simple Plain Text',
+    subject: '{{subject}}',
+    htmlBody: `Hi {{name}},
+
+{{message}}
+
+Best regards,
+{{senderName}}`,
+  },
 ];
 
 async function main(): Promise<void> {

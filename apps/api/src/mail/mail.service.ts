@@ -25,6 +25,8 @@ interface SmtpErrorLike extends Error {
 
 const MAX_RETRIES = 2;
 const RETRY_BASE_DELAY_MS = 400;
+const BATCH_PACING_THRESHOLD = 10;
+const BATCH_PACING_DELAY_MS = 500;
 
 export function mapGmailFriendlyError(
   rawMessage: string,
@@ -96,12 +98,14 @@ export class MailService {
     if (gmailUser && gmailPass) {
       this.gmailTransporter = nodemailer.createTransport({
         service: 'gmail',
+        pool: true,
+        maxConnections: 1,
         auth: {
           user: gmailUser,
           pass: gmailPass,
         },
       });
-      this.logger.log(`Gmail SMTP initialized (from: ${this.mailFrom})`);
+      this.logger.log(`Gmail SMTP initialized (from: ${this.mailFrom}, pooled)`);
     } else {
       this.logger.warn(
         'Gmail SMTP is not configured. Set GMAIL_USER and GMAIL_APP_PASSWORD in apps/api/.env.',
@@ -151,7 +155,7 @@ export class MailService {
   private async sendSingleWithRetry(
     to: string,
     subject: string,
-    html: string,
+    content: { html?: string; text?: string },
     attachments?: Array<{
       filename: string;
       content: Buffer;
@@ -167,18 +171,20 @@ export class MailService {
     let lastError = 'Unknown SMTP error';
     let lastCode: string | undefined;
     let lastResponseCode: number | undefined;
+    const mode = content.text !== undefined ? 'plain-text' : 'html';
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
         this.logger.log(
-          `Sending email to ${to} (attempt ${attempt + 1}/${MAX_RETRIES + 1}, from: ${this.mailFrom}, attachments: ${attachments?.length ?? 0})`,
+          `Sending email to ${to} (attempt ${attempt + 1}/${MAX_RETRIES + 1}, mode: ${mode}, from: ${this.mailFrom}, attachments: ${attachments?.length ?? 0})`,
         );
 
         const info = await this.gmailTransporter.sendMail({
           from: this.mailFrom,
           to,
           subject,
-          html,
+          ...(content.text !== undefined ? { text: content.text } : {}),
+          ...(content.html !== undefined ? { html: content.html } : {}),
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
         });
 
@@ -248,6 +254,7 @@ export class MailService {
     const preparedAttachments = this.prepareAttachments(dto.attachments);
     const uniqueRecipients = Array.from(new Set(dto.recipients));
     const results: RecipientSendResult[] = [];
+    const shouldPaceBatch = uniqueRecipients.length > BATCH_PACING_THRESHOLD;
 
     const attachmentSummary =
       preparedAttachments && preparedAttachments.length > 0
@@ -257,15 +264,18 @@ export class MailService {
         : 'none';
 
     this.logger.log(
-      `POST /emails/send — template="${template.name}", recipients=${uniqueRecipients.length}, attachments=[${attachmentSummary}]`,
+      `POST /emails/send — template="${template.name}", mode=${rendered.isPlainText ? 'plain-text' : 'html'}, recipients=${uniqueRecipients.length}, attachments=[${attachmentSummary}]`,
     );
 
     // Send one email per recipient so recipients never see each other's addresses.
-    for (const recipient of uniqueRecipients) {
+    for (let i = 0; i < uniqueRecipients.length; i++) {
+      const recipient = uniqueRecipients[i];
       const result = await this.sendSingleWithRetry(
         recipient,
         rendered.subject,
-        rendered.html,
+        rendered.isPlainText
+          ? { text: rendered.text }
+          : { html: rendered.html },
         preparedAttachments,
       );
 
@@ -279,6 +289,10 @@ export class MailService {
       });
 
       results.push(result);
+
+      if (shouldPaceBatch && i < uniqueRecipients.length - 1) {
+        await this.delay(BATCH_PACING_DELAY_MS);
+      }
     }
 
     const sentCount = results.filter((r) => r.status === 'SENT').length;

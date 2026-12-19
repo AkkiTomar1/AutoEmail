@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const MAX_RECIPIENTS_PER_REQUEST = 50;
+export const MAX_RECIPIENTS_PER_REQUEST = 300;
 export const MAX_ATTACHMENTS_PER_EMAIL = 5;
 export const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per file
 export const MAX_TOTAL_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB total (Gmail SMTP limit)
@@ -143,6 +143,15 @@ export interface ApiErrorResponse {
 }
 
 const HANDLEBARS_VAR_REGEX = /\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g;
+const HTML_TAG_REGEX = /<\s*\/?\s*[a-zA-Z][a-zA-Z0-9-]*(?:\s[^>]*)?\/?>/;
+const EMAIL_EXTRACT_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+/**
+ * Returns true when a template body has no HTML tags and should be sent as true plain text.
+ */
+export function isPlainTextTemplate(body: string): boolean {
+  return !HTML_TAG_REGEX.test(body);
+}
 
 /**
  * Extracts unique simple Handlebars variable names (e.g. {{name}}) from one or more strings.
@@ -161,30 +170,48 @@ export function extractTemplateVariables(...sources: string[]): string[] {
 }
 
 /**
- * Splits a raw string containing emails separated by commas, semicolons, spaces, or newlines.
+ * Automatically extracts valid email addresses from any raw/messy pasted text
+ * (e.g. "Name <email@domain.com>", Excel columns, commas, semicolons, spaces, newlines).
  */
 export function parseEmailInput(raw: string): {
   valid: string[];
   invalid: string[];
+  duplicatesCount: number;
 } {
-  const tokens = raw
-    .split(/[\s,;]+/)
-    .map((token) => token.trim().toLowerCase())
-    .filter(Boolean);
-
+  const extracted = raw.match(EMAIL_EXTRACT_REGEX) ?? [];
   const validSet = new Set<string>();
-  const invalid: string[] = [];
+  let duplicatesCount = 0;
 
-  for (const token of tokens) {
-    const parsed = emailSchema.safeParse(token);
+  for (const candidate of extracted) {
+    const parsed = emailSchema.safeParse(candidate);
     if (parsed.success) {
-      validSet.add(parsed.data);
-    } else {
-      invalid.push(token);
+      if (validSet.has(parsed.data)) {
+        duplicatesCount++;
+      } else {
+        validSet.add(parsed.data);
+      }
     }
   }
 
-  return { valid: Array.from(validSet), invalid };
+  // If no emails were extracted from a short single-token entry, surface it as invalid.
+  const invalid: string[] = [];
+  if (extracted.length === 0) {
+    const tokens = raw
+      .split(/[\s,;]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    for (const token of tokens) {
+      if (!emailSchema.safeParse(token).success) {
+        invalid.push(token);
+      }
+    }
+  }
+
+  return {
+    valid: Array.from(validSet),
+    invalid,
+    duplicatesCount,
+  };
 }
 
 /**
