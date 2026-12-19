@@ -1,0 +1,25 @@
+{
+  "name": "autoemail-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @autoemail/shared && concurrently -n api,web -c blue,green \"npm run dev -w @autoemail/api\" \"npm run dev -w @autoemail/web\"",
+    "build": "npm run build -w @autoemail/shared && npm run build -w @autoemail/api && npm run build -w @autoemail/web",
+    "lint": "npm run lint -w @autoemail/shared && npm run lint -w @autoemail/api && npm run lint -w @autoemail/web",
+    "test": "npm run test -w @autoemail/api",
+    "seed": "npm run seed -w @autoemail/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  },
+  "overrides": {
+    "@babel/plugin-syntax-jsx": "7.27.1",
+    "@babel/plugin-syntax-typescript": "7.27.1",
+    "@babel/helper-plugin-utils": "7.27.1"
+  }
+}
